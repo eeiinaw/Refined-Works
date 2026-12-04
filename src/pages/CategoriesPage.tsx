@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, Layers } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function CategoriesPage() {
   const { categories, equipment, navigate } = useStore();
@@ -36,7 +37,7 @@ export function CategoriesPage() {
                 <div className="aspect-[16/10] overflow-hidden bg-white p-6">
                   {preview?.mainImageUrl ? (
                     <img
-                      src={preview.mainImageUrl}
+                      src={resolveAssetUrl(preview.mainImageUrl)}
                       alt={cat.name}
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.04]"

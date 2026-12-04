@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Camera, Plus } from 'lucide-react';
 import type { CatalogueLayoutMode, EquipmentRecord, WebsiteThemeSettings } from '../types/index';
+import { resolveAssetUrl } from '../utils/assetUrl';
 import { RentalRatePrice } from './RentalRatePrice';
 
 export const AVAILABILITY_LABELS: Record<EquipmentRecord['availabilityStatus'], string> = {
@@ -53,7 +54,7 @@ export function EquipmentCard({
           >
             {!imgFailed && item.mainImageUrl ? (
               <img
-                src={item.mainImageUrl}
+                src={resolveAssetUrl(item.mainImageUrl)}
                 alt={item.name}
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
@@ -141,7 +142,7 @@ export function EquipmentCard({
         >
           {!imgFailed && item.mainImageUrl ? (
             <img
-              src={item.mainImageUrl}
+              src={resolveAssetUrl(item.mainImageUrl)}
               alt={`${item.brand} ${item.name}`}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}

@@ -257,6 +257,48 @@ export function AdminSettingsTab({
             style={{ borderColor: 'var(--rw-border)' }}
           />
         </label>
+        <label className="space-y-1 text-xs">
+          <span>Optional Deposit Rule</span>
+          <select
+            value={bank.depositType || 'none'}
+            onChange={(e) => {
+              const nextType = e.target.value as 'none' | 'fixed' | 'percentage';
+              setBank({
+                ...bank,
+                depositType: nextType,
+                depositValue: nextType === 'none' ? null : (bank.depositValue ?? null),
+              });
+            }}
+            className="h-10 w-full rounded border bg-[#111115] px-3 text-sm text-zinc-100"
+            style={{ borderColor: 'var(--rw-border)' }}
+          >
+            <option value="none">No Deposit Configured</option>
+            <option value="fixed">Fixed Security Deposit (RM)</option>
+            <option value="percentage">Percentage of Rental Charges (%)</option>
+          </select>
+        </label>
+        {bank.depositType && bank.depositType !== 'none' && (
+          <label className="space-y-1 text-xs">
+            <span>
+              {bank.depositType === 'percentage' ? 'Deposit Percentage (%)' : 'Deposit Amount (RM)'}
+            </span>
+            <input
+              type="number"
+              min={0}
+              step={bank.depositType === 'percentage' ? '1' : '0.01'}
+              placeholder={bank.depositType === 'percentage' ? 'e.g., 50' : 'e.g., 200'}
+              value={bank.depositValue ?? ''}
+              onChange={(e) =>
+                setBank({
+                  ...bank,
+                  depositValue: e.target.value === '' ? null : Number(e.target.value),
+                })
+              }
+              className="h-10 w-full rounded border bg-transparent px-3 font-mono-tabular text-sm"
+              style={{ borderColor: 'var(--rw-border)' }}
+            />
+          </label>
+        )}
         <label className="space-y-1 text-xs sm:col-span-2">
           <span>Payment Instructions</span>
           <textarea

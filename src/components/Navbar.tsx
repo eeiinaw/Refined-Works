@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Menu, ShoppingBag, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function Navbar() {
   const { route, navigate, cart, activeTheme, siteConfig } = useStore();
@@ -50,7 +51,7 @@ export function Navbar() {
           className="flex items-center shrink-0 whitespace-nowrap transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           <img
-            src={activeTheme.logoUrl}
+            src={resolveAssetUrl(activeTheme.logoUrl)}
             alt="REFINED WORKS FILM SYSTEMS"
             referrerPolicy="no-referrer"
             className="h-9 w-auto object-contain"

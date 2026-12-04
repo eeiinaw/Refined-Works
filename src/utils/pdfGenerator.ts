@@ -1,10 +1,11 @@
 import { jsPDF } from 'jspdf';
 import type { BankSettings, CompanyProfile, QuotationInvoiceRecord } from '../types/index';
+import { resolveAssetUrl } from './assetUrl';
 import { formatDailyRate, formatRmAmount } from './rentalMath';
 
 async function loadLogoDataUrl(logoUrl: string): Promise<string | null> {
   try {
-    const res = await fetch(logoUrl);
+    const res = await fetch(resolveAssetUrl(logoUrl));
     if (!res.ok) return null;
     const blob = await res.blob();
     return await new Promise<string>((resolve, reject) => {

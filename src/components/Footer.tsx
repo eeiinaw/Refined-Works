@@ -1,6 +1,6 @@
 import React from 'react';
-import { MessageCircle } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function Footer() {
   const { navigate, activeTheme, siteConfig } = useStore();
@@ -30,7 +30,7 @@ export function Footer() {
         >
           <div className="space-y-4">
             <img
-              src={activeTheme.logoUrl}
+              src={resolveAssetUrl(activeTheme.logoUrl)}
               alt="REFINED WORKS FILM SYSTEMS"
               referrerPolicy="no-referrer"
               className="h-10 w-auto object-contain"
@@ -38,17 +38,13 @@ export function Footer() {
             <p className="text-sm leading-relaxed" style={{ color: 'var(--rw-text-muted)' }}>
               {profile.aboutSummary}
             </p>
-            <a
-              href={`${profile.whatsappLink}?text=${encodeURIComponent(
-                'Hello REFINED WORKS FILM SYSTEMS, I would like to enquire about equipment rental.'
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => navigate('/enquiry')}
               className="rw-gold-btn inline-flex h-10 items-center gap-2 rounded-md px-4 text-xs font-semibold whitespace-nowrap"
             >
-              <MessageCircle className="h-4 w-4" />
-              <span>WhatsApp {profile.whatsappNumber}</span>
-            </a>
+              <span>Start Rental Enquiry</span>
+            </button>
           </div>
 
           <div className="space-y-3">

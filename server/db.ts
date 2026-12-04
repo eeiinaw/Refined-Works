@@ -188,6 +188,22 @@ db.exec(`
   );
 `);
 
+function ensureColumn(table: string, column: string, definition: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn('enquiries', 'deposit_amount', 'REAL');
+ensureColumn('enquiries', 'payment_date', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('enquiries', 'payment_transaction_ref', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('enquiries', 'amount_transferred', 'REAL');
+ensureColumn('enquiries', 'payment_submitted_at', "TEXT NOT NULL DEFAULT ''");
+
+ensureColumn('bookings', 'payment_date', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('bookings', 'amount_transferred', 'REAL');
+
 function seedInitialData() {
   const catCount = (db.prepare('SELECT COUNT(*) as cnt FROM categories').get() as { cnt: number }).cnt;
   if (catCount === 0) {
@@ -427,6 +443,11 @@ export function listEnquiries(): RentalEnquiryRecord[] {
     items: JSON.parse(String(r.items_json || '[]')),
     additionalNotes: String(r.additional_notes),
     estimatedTotal: r.estimated_total === null || r.estimated_total === undefined ? null : Number(r.estimated_total),
+    depositAmount: r.deposit_amount === null || r.deposit_amount === undefined ? null : Number(r.deposit_amount),
+    paymentDate: String(r.payment_date || ''),
+    paymentTransactionRef: String(r.payment_transaction_ref || ''),
+    amountTransferred: r.amount_transferred === null || r.amount_transferred === undefined ? null : Number(r.amount_transferred),
+    paymentSubmittedAt: String(r.payment_submitted_at || ''),
     privacyConsent: Boolean(r.privacy_consent),
     icFrontDocId: r.ic_front_doc_id ? String(r.ic_front_doc_id) : null,
     icBackDocId: r.ic_back_doc_id ? String(r.ic_back_doc_id) : null,
@@ -455,6 +476,8 @@ export function listBookings(): BookingRecord[] {
     depositAmount: r.deposit_amount === null || r.deposit_amount === undefined ? null : Number(r.deposit_amount),
     paymentStatus: String(r.payment_status) as BookingRecord['paymentStatus'],
     paymentReference: String(r.payment_reference),
+    paymentDate: String(r.payment_date || ''),
+    amountTransferred: r.amount_transferred === null || r.amount_transferred === undefined ? null : Number(r.amount_transferred),
     notes: String(r.notes),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),

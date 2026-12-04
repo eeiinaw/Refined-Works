@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildPaymentWhatsAppUrl,
   buildWhatsAppUrl,
+  calculateConfiguredDeposit,
   calculateEstimate,
   calculateLineTotal,
   calculateRentalDays,
@@ -36,7 +38,7 @@ test('calculateLineTotal handles confirmed and unconfirmed rates', () => {
   assert.equal(calculateLineTotal(null, 2, 3), null);
 });
 
-test('calculateEstimate totals mixed confirmed and unconfirmed rates safely', () => {
+test('calculateEstimate and calculateConfiguredDeposit handle unconfigured and configured deposits', () => {
   const summary = calculateEstimate(
     [
       { dailyRate: 300, quantity: 2 },
@@ -49,6 +51,11 @@ test('calculateEstimate totals mixed confirmed and unconfirmed rates safely', ()
   assert.equal(summary.knownSubtotal, 1200);
   assert.equal(summary.hasUnconfirmedRates, true);
   assert.equal(summary.estimatedTotal, 1600);
+
+  assert.equal(calculateConfiguredDeposit(1000, { depositType: 'none', depositValue: 500 }), null);
+  assert.equal(calculateConfiguredDeposit(1000, { depositType: 'fixed', depositValue: 250 }), 250);
+  assert.equal(calculateConfiguredDeposit(1000, { depositType: 'percentage', depositValue: 30 }), 300);
+  assert.equal(calculateConfiguredDeposit(null, { depositType: 'percentage', depositValue: 30 }), null);
 });
 
 test('formatReferenceNumber produces sequential RW document numbers', () => {
@@ -89,7 +96,36 @@ test('buildWhatsAppUrl formats rental details, handles long-term custom rates, a
   assert.match(decodeURIComponent(longTermUrl), /Contact for Custom Rates/);
 });
 
-test('checkAvailabilityConflict blocks only confirmed bookings and manual blocks, ignoring returned or cancelled', () => {
+test('buildPaymentWhatsAppUrl includes all payment notification fields with Awaiting Admin Verification status', () => {
+  const url = buildPaymentWhatsAppUrl('https://wa.me/601131648812', {
+    bookingReference: 'RW-ENQ-2026-0009',
+    customerName: 'Farah Nadia',
+    phone: '0198887777',
+    startDate: '2026-12-20',
+    returnDate: '2026-12-22',
+    items: [{ name: 'Sony FX3', quantity: 2 }],
+    totalAmountPayable: 1000,
+    amountTransferred: 1000,
+    paymentDate: '2026-12-18',
+    transactionRef: 'MBB-994122',
+    enquiryType: 'Standard Rental',
+  });
+
+  assert.ok(url.startsWith('https://wa.me/601131648812?text='));
+  const decoded = decodeURIComponent(url);
+  assert.match(decoded, /Booking Reference: RW-ENQ-2026-0009/);
+  assert.match(decoded, /Customer Name: Farah Nadia/);
+  assert.match(decoded, /Phone Number: 0198887777/);
+  assert.match(decoded, /- Sony FX3 x2/);
+  assert.match(decoded, /Rental Period: 2026-12-20 to 2026-12-22/);
+  assert.match(decoded, /Total Amount: RM1000/);
+  assert.match(decoded, /Payment Date: 2026-12-18/);
+  assert.match(decoded, /Transaction Reference: MBB-994122/);
+  assert.match(decoded, /Payment Status: Awaiting Admin Verification/);
+  assert.doesNotMatch(decoded, /990101-14-5555/);
+});
+
+test('checkAvailabilityConflict blocks Confirmed and active bookings only, ignoring Cancelled, Rejected, or returned', () => {
   const bookings: BookingRecord[] = [
     {
       id: 'b1',
@@ -102,11 +138,11 @@ test('checkAvailabilityConflict blocks only confirmed bookings and manual blocks
       startDate: '2026-12-10',
       returnDate: '2026-12-12',
       items: [{ equipmentId: 'sony-fx3', name: 'Sony FX3', brand: 'Sony', model: 'FX3', quantity: 1, dailyRate: 350 }],
-      status: 'reserved',
+      status: 'Confirmed',
       totalAmount: 700,
       depositAmount: 500,
-      paymentStatus: 'unverified',
-      paymentReference: '',
+      paymentStatus: 'paid',
+      paymentReference: 'REF1',
       notes: '',
       createdAt: '2026-12-01T00:00:00Z',
       updatedAt: '2026-12-01T00:00:00Z',
@@ -115,17 +151,17 @@ test('checkAvailabilityConflict blocks only confirmed bookings and manual blocks
       id: 'b2',
       referenceNo: 'RW-BK-2026-0002',
       enquiryId: null,
-      customerName: 'Returned Crew',
+      customerName: 'Cancelled Crew',
       phone: '0123456',
       email: 'c@d.com',
       companyName: '',
       startDate: '2026-12-10',
       returnDate: '2026-12-12',
       items: [{ equipmentId: 'sony-fx3', name: 'Sony FX3', brand: 'Sony', model: 'FX3', quantity: 1, dailyRate: 350 }],
-      status: 'returned',
+      status: 'Cancelled',
       totalAmount: 700,
       depositAmount: 500,
-      paymentStatus: 'paid',
+      paymentStatus: 'unverified',
       paymentReference: '',
       notes: '',
       createdAt: '2026-12-01T00:00:00Z',
@@ -141,3 +177,4 @@ test('checkAvailabilityConflict blocks only confirmed bookings and manual blocks
   const conflictRes = checkAvailabilityConflict('sony-fx3', 2, bookings, blocks, '2026-12-11', '2026-12-13', 2);
   assert.equal(conflictRes.hasConflict, true);
 });
+

@@ -1,9 +1,9 @@
 import React from 'react';
-import { ArrowRight, CheckCircle2, Film, Layers, MessageCircle, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Film, Layers, ShieldCheck } from 'lucide-react';
 import { EquipmentCard } from '../components/EquipmentCard';
 import { RentalRatePrice } from '../components/RentalRatePrice';
-import { WhatsAppButton } from '../components/WhatsAppButton';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function HomePage() {
   const { categories, equipment, siteConfig, activeTheme, navigate, addToCart } = useStore();
@@ -38,7 +38,7 @@ export function HomePage() {
             <div className="mx-auto grid max-w-[1400px] items-stretch gap-12 px-5 py-16 lg:grid-cols-12 lg:px-8 lg:py-24">
               <div className="rw-fade-up flex flex-col justify-center space-y-6 lg:col-span-6">
                 <img
-                  src={activeTheme.logoUrl}
+                  src={resolveAssetUrl(activeTheme.logoUrl)}
                   alt="REFINED WORKS FILM SYSTEMS"
                   referrerPolicy="no-referrer"
                   className="h-16 w-auto self-start object-contain"
@@ -75,11 +75,18 @@ export function HomePage() {
                     <ArrowRight className="h-4 w-4" />
                   </button>
 
-                  <WhatsAppButton
-                    label={`WhatsApp ${profile.whatsappNumber}`}
-                    defaultType="Standard Rental"
-                    variant="outline"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => navigate('/categories')}
+                    className="inline-flex h-11 items-center gap-2 rounded-md border px-5 text-sm font-semibold whitespace-nowrap transition-colors hover:border-[#D9A74A]/45"
+                    style={{
+                      borderColor: 'var(--rw-border)',
+                      color: 'var(--rw-text)',
+                      backgroundColor: 'var(--rw-surface)',
+                    }}
+                  >
+                    <span>Explore Categories</span>
+                  </button>
                 </div>
               </div>
 
@@ -103,7 +110,7 @@ export function HomePage() {
                       }`}
                     >
                       <img
-                        src={item.mainImageUrl}
+                        src={resolveAssetUrl(item.mainImageUrl)}
                         alt={item.name}
                         referrerPolicy="no-referrer"
                         className="h-full w-full object-contain transition-transform duration-300 ease-out group-hover:scale-[1.04]"
@@ -239,7 +246,7 @@ export function HomePage() {
                       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md bg-white p-1.5">
                         {sample?.mainImageUrl ? (
                           <img
-                            src={sample.mainImageUrl}
+                            src={resolveAssetUrl(sample.mainImageUrl)}
                             alt={cat.name}
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
@@ -372,12 +379,12 @@ export function HomePage() {
                     detail: 'Complete the Rental Enquiry form with your IC/Passport verification and shoot details.',
                   },
                   {
-                    step: '03. Quotation & Transfer',
-                    detail: 'Receive an official REFINED WORKS quotation, then settle via manual bank transfer and share your receipt.',
+                    step: '03. Bank Transfer & Confirmation',
+                    detail: 'Review payment details on the Payment Information page, complete your bank transfer, and confirm payment submission.',
                   },
                   {
-                    step: '04. Collection & Return',
-                    detail: 'Once verified, your booking is confirmed and reserved for smooth studio pickup and return.',
+                    step: '04. WhatsApp & Admin Verification',
+                    detail: 'Continue to WhatsApp with your payment summary for administrator verification and final booking confirmation.',
                   },
                 ].map((item) => (
                   <div
@@ -504,17 +511,14 @@ export function HomePage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
-                <a
-                  href={`${profile.whatsappLink}?text=${encodeURIComponent(
-                    'Hello REFINED WORKS FILM SYSTEMS, I would like to request a custom rental quotation.'
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => navigate('/enquiry')}
                   className="rw-gold-btn inline-flex h-11 items-center gap-2 rounded-md px-5 text-sm font-semibold whitespace-nowrap"
                 >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>Chat on WhatsApp</span>
-                </a>
+                  <span>Start Rental Enquiry</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => navigate('/contact')}

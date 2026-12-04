@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Camera, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { RentalRatePrice } from '../components/RentalRatePrice';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 import { calculateEstimate, calculateLineTotal, calculateRentalDays, formatRmAmount } from '../utils/rentalMath';
 
 export function CartPage() {
@@ -106,7 +107,7 @@ export function CartPage() {
                     <div className="h-20 w-24 shrink-0 overflow-hidden rounded-md bg-white p-2">
                       {item.mainImageUrl ? (
                         <img
-                          src={item.mainImageUrl}
+                          src={resolveAssetUrl(item.mainImageUrl)}
                           alt={item.name}
                           referrerPolicy="no-referrer"
                           className="h-full w-full object-contain"

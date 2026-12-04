@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Lock, MessageCircle, Plus, ShieldAlert, Trash2, Upload } from 'lucide-react';
-import { PaymentInfoCard } from '../components/PaymentInfoCard';
+import { ArrowRight, Lock, Plus, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { RentalRatePrice } from '../components/RentalRatePrice';
 import { useStore } from '../context/StoreContext';
 import type { EnquiryType } from '../types/index';
-import { buildWhatsAppUrl, calculateEstimate, calculateRentalDays, formatRmAmount } from '../utils/rentalMath';
+import { calculateConfiguredDeposit, calculateEstimate, calculateRentalDays, formatRmAmount } from '../utils/rentalMath';
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -16,7 +15,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export function EnquiryPage() {
-  const { cart, equipment, siteConfig, clearCart, navigate } = useStore();
+  const { cart, equipment, siteConfig, isStaticHosting, setPendingPayment, clearCart, navigate } = useStore();
   const today = new Date().toISOString().slice(0, 10);
 
   const [customerName, setCustomerName] = useState('');
@@ -45,13 +44,6 @@ export function EnquiryPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [submittedResult, setSubmittedResult] = useState<{
-    referenceNo: string;
-    estimatedTotal: number | null;
-    hasUnconfirmedRates: boolean;
-    days: number;
-    snapshotItems: Array<{ name: string; quantity: number }>;
-  } | null>(null);
 
   const eqMap = useMemo(() => new Map(equipment.map((e) => [e.id, e])), [equipment]);
 
@@ -134,6 +126,50 @@ export function EnquiryPage() {
 
     try {
       setSubmitting(true);
+      const isLongTerm = enquiryType === 'Long-Term Rental' || days >= 7;
+      const localRentalCharges = isLongTerm ? null : estimate.estimatedTotal;
+      const localDeposit = calculateConfiguredDeposit(localRentalCharges, siteConfig.bankSettings);
+      const localTotalPayable =
+        localRentalCharges !== null
+          ? Number((localRentalCharges + (localDeposit ?? 0)).toFixed(2))
+          : localDeposit;
+
+      if (isStaticHosting) {
+        const localRef = `RW-ENQ-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+        setPendingPayment({
+          enquiryId: `local-${Date.now()}`,
+          referenceNo: localRef,
+          customerName: customerName.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          enquiryType,
+          startDate,
+          returnDate,
+          days,
+          items: resolvedItems.map((r) => ({
+            equipmentId: r.eq.id,
+            name: r.eq.name,
+            brand: r.eq.brand,
+            model: r.eq.model,
+            quantity: r.quantity,
+            dailyRate: r.eq.dailyRate,
+          })),
+          rentalCharges: localRentalCharges,
+          depositAmount: localDeposit,
+          totalAmountPayable: localTotalPayable,
+          hasUnconfirmedRates: estimate.hasUnconfirmedRates,
+          status: 'Awaiting Payment',
+          paymentSubmitted: false,
+          paymentDate: today,
+          transactionRef: '',
+          amountTransferred: localTotalPayable,
+          createdAt: new Date().toISOString(),
+        });
+        clearCart();
+        navigate('/payment');
+        return;
+      }
+
       const res = await fetch('/api/enquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -162,114 +198,45 @@ export function EnquiryPage() {
         throw new Error(data.error || 'Submission failed.');
       }
 
-      setSubmittedResult({
+      setPendingPayment({
+        enquiryId: data.id,
         referenceNo: data.referenceNo,
-        estimatedTotal: data.estimatedTotal,
-        hasUnconfirmedRates: data.hasUnconfirmedRates,
-        days: data.days,
-        snapshotItems: resolvedItems.map((r) => ({
-          name: r.eq.name,
-          quantity: r.quantity,
-        })),
+        customerName: data.customerName || customerName.trim(),
+        phone: data.phone || phone.trim(),
+        email: data.email || email.trim(),
+        enquiryType,
+        startDate: data.startDate || startDate,
+        returnDate: data.returnDate || returnDate,
+        days: data.days ?? days,
+        items: Array.isArray(data.items)
+          ? data.items
+          : resolvedItems.map((r) => ({
+              equipmentId: r.eq.id,
+              name: r.eq.name,
+              brand: r.eq.brand,
+              model: r.eq.model,
+              quantity: r.quantity,
+              dailyRate: r.eq.dailyRate,
+            })),
+        rentalCharges: data.rentalCharges ?? localRentalCharges,
+        depositAmount: data.depositAmount ?? localDeposit,
+        totalAmountPayable: data.totalAmountPayable ?? localTotalPayable,
+        hasUnconfirmedRates: Boolean(data.hasUnconfirmedRates),
+        status: 'Awaiting Payment',
+        paymentSubmitted: false,
+        paymentDate: today,
+        transactionRef: '',
+        amountTransferred: data.totalAmountPayable ?? localTotalPayable,
+        createdAt: data.createdAt || new Date().toISOString(),
       });
       clearCart();
+      navigate('/payment');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit enquiry.');
     } finally {
       setSubmitting(false);
     }
   };
-
-  if (submittedResult) {
-    const waHref = buildWhatsAppUrl(siteConfig.companyProfile.whatsappLink, {
-      bookingReference: submittedResult.referenceNo,
-      customerName,
-      phone,
-      email,
-      startDate,
-      returnDate,
-      items: submittedResult.snapshotItems,
-      estimatedTotal: submittedResult.estimatedTotal,
-      hasUnconfirmedRates: submittedResult.hasUnconfirmedRates,
-      enquiryType,
-      notes: additionalNotes,
-    });
-
-    return (
-      <div className="mx-auto max-w-3xl px-5 py-14 lg:px-8 space-y-8">
-        <div
-          className="rounded-lg border p-8 space-y-5"
-          style={{ backgroundColor: 'var(--rw-surface)', borderColor: 'var(--rw-border)' }}
-        >
-          <div className="flex items-center gap-3">
-            <CheckCircle2 className="h-8 w-8 shrink-0" style={{ color: 'var(--rw-primary)' }} />
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--rw-primary)' }}>
-                Enquiry Recorded
-              </p>
-              <h1 className="font-display text-3xl font-semibold">
-                Reference: <span className="font-mono-tabular">{submittedResult.referenceNo}</span>
-              </h1>
-            </div>
-          </div>
-
-          <p className="text-sm leading-relaxed" style={{ color: 'var(--rw-text-muted)' }}>
-            Your rental enquiry and identity verification documents have been stored securely in private administrator-only storage. Submitting this enquiry does not automatically reserve gear until our team verifies availability and confirms your booking.
-          </p>
-
-          <div
-            className="rounded-md border p-4 text-sm space-y-1.5"
-            style={{ borderColor: 'var(--rw-border)', backgroundColor: 'var(--rw-bg)' }}
-          >
-            <p>
-              <strong>Rental Period:</strong> {startDate} to {returnDate} ({submittedResult.days} day
-              {submittedResult.days > 1 ? 's' : ''})
-            </p>
-            <p>
-              <strong>Enquiry Type:</strong> {enquiryType}
-            </p>
-            <p>
-              <strong>Estimated Total:</strong>{' '}
-              <span className="font-mono-tabular" style={{ color: 'var(--rw-primary)' }}>
-                {enquiryType === 'Long-Term Rental' || submittedResult.days >= 7
-                  ? 'Contact for Custom Rates'
-                  : submittedResult.estimatedTotal !== null
-                    ? formatRmAmount(submittedResult.estimatedTotal)
-                    : 'Pending Admin Quotation'}
-              </span>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3 pt-2">
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-11 items-center gap-2 rounded-md px-5 text-sm font-semibold"
-              style={{ backgroundColor: 'var(--rw-primary)', color: '#09090B' }}
-            >
-              <MessageCircle className="h-4 w-4" />
-              <span>Send Enquiry Summary via WhatsApp</span>
-            </a>
-            <button
-              type="button"
-              onClick={() => navigate('/equipment')}
-              className="h-11 rounded-md border px-5 text-sm font-semibold"
-              style={{ borderColor: 'var(--rw-border)' }}
-            >
-              Return to Catalogue
-            </button>
-          </div>
-
-          <p className="text-xs" style={{ color: 'var(--rw-text-muted)' }}>
-            Privacy Safeguard: The generated WhatsApp summary strictly omits your IC/Passport number and identity document images.
-          </p>
-        </div>
-
-        <PaymentInfoCard />
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto max-w-[1300px] px-5 py-12 lg:px-8">
@@ -636,13 +603,16 @@ export function EnquiryPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="rw-gold-btn h-12 w-full rounded-md text-sm font-semibold disabled:opacity-60"
+            className="rw-gold-btn inline-flex h-12 w-full items-center justify-center gap-2 rounded-md text-sm font-semibold disabled:opacity-60"
           >
-            {submitting ? 'Submitting Secure Enquiry...' : 'Submit Rental Enquiry'}
+            <span>
+              {submitting ? 'Submitting Enquiry...' : 'Submit Enquiry & Proceed to Payment'}
+            </span>
+            <ArrowRight className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Right Sidebar: Estimate + Payment Info */}
+        {/* Right Sidebar: Estimate + Next Step Notice */}
         <div className="space-y-6 lg:col-span-4">
           <div
             className="rw-surface-sheen rounded-lg border p-6 space-y-4"
@@ -672,9 +642,19 @@ export function EnquiryPage() {
                 Weekly, monthly or long-term rentals: Contact for Custom Rates.
               </p>
             </div>
-          </div>
 
-          <PaymentInfoCard />
+            <div
+              className="rounded-md border p-3.5 text-xs leading-relaxed space-y-1"
+              style={{ borderColor: 'var(--rw-border)', backgroundColor: 'var(--rw-bg)', color: 'var(--rw-text-muted)' }}
+            >
+              <p className="font-semibold" style={{ color: 'var(--rw-text)' }}>
+                Next Step: Payment Information
+              </p>
+              <p>
+                After submitting this form, you will proceed to our Payment Information page to complete your manual bank transfer and payment confirmation before continuing to WhatsApp.
+              </p>
+            </div>
+          </div>
         </div>
       </form>
     </div>

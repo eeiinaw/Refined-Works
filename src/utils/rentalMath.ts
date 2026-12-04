@@ -1,4 +1,4 @@
-import type { AvailabilityBlockRecord, BookingRecord, EnquiryType } from '../types/index';
+import type { AvailabilityBlockRecord, BankSettings, BookingRecord, EnquiryType } from '../types/index';
 
 export function formatRmAmount(amount: number): string {
   if (!Number.isFinite(amount)) return 'RM0';
@@ -159,6 +159,95 @@ export function buildWhatsAppUrl(
   return `${cleanBase}?text=${encoded}`;
 }
 
+export function calculateConfiguredDeposit(
+  rentalCharges: number | null,
+  bankSettings?: Pick<BankSettings, 'depositType' | 'depositValue'> | null
+): number | null {
+  if (!bankSettings || !bankSettings.depositType || bankSettings.depositType === 'none') {
+    return null;
+  }
+  const value = bankSettings.depositValue;
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  if (bankSettings.depositType === 'fixed') {
+    return Number(value.toFixed(2));
+  }
+  if (bankSettings.depositType === 'percentage') {
+    if (rentalCharges === null || !Number.isFinite(rentalCharges)) {
+      return null;
+    }
+    return Number(((rentalCharges * value) / 100).toFixed(2));
+  }
+  return null;
+}
+
+export interface PaymentWhatsAppPayload {
+  bookingReference: string;
+  customerName: string;
+  phone: string;
+  startDate: string;
+  returnDate: string;
+  items: Array<{ name: string; quantity: number }>;
+  totalAmountPayable: number | null;
+  amountTransferred: number | null;
+  paymentDate: string;
+  transactionRef?: string;
+  enquiryType?: EnquiryType;
+}
+
+/**
+ * Generates a post-payment-confirmation WhatsApp notification deep link to 601131648812.
+ * Security invariant: NEVER includes IC/Passport numbers, identity documents, or residential addresses.
+ */
+export function buildPaymentWhatsAppUrl(
+  baseLink = 'https://wa.me/601131648812',
+  payload: PaymentWhatsAppPayload
+): string {
+  const equipmentLines =
+    payload.items.length > 0
+      ? payload.items.map((item) => `- ${item.name} x${item.quantity}`).join('\n')
+      : '- Equipment details on enquiry';
+
+  const days =
+    payload.startDate && payload.returnDate
+      ? calculateRentalDays(payload.startDate, payload.returnDate)
+      : 1;
+
+  const isLongTerm = payload.enquiryType === 'Long-Term Rental' || days >= 7;
+  const totalAmountLine =
+    payload.totalAmountPayable !== null
+      ? formatRmAmount(payload.totalAmountPayable)
+      : isLongTerm
+        ? 'Contact for Custom Rates'
+        : payload.amountTransferred !== null
+          ? `${formatRmAmount(payload.amountTransferred)} (Transferred)`
+          : 'Pending Admin Quotation';
+
+  const lines = [
+    'REFINED WORKS FILM SYSTEMS — BOOKING & PAYMENT NOTIFICATION',
+    `Booking Reference: ${payload.bookingReference}`,
+    `Customer Name: ${payload.customerName || 'Not provided'}`,
+    `Phone Number: ${payload.phone || 'Not provided'}`,
+    'Equipment List:',
+    equipmentLines,
+    `Rental Period: ${payload.startDate || 'TBD'} to ${payload.returnDate || 'TBD'} (${days} day${days > 1 ? 's' : ''})`,
+    `Total Amount: ${totalAmountLine}`,
+    `Payment Date: ${payload.paymentDate || 'Not provided'}`,
+    payload.amountTransferred !== null
+      ? `Amount Transferred: ${formatRmAmount(payload.amountTransferred)}`
+      : null,
+    payload.transactionRef?.trim()
+      ? `Transaction Reference: ${payload.transactionRef.trim()}`
+      : null,
+    'Payment Status: Awaiting Admin Verification',
+  ].filter(Boolean);
+
+  const encoded = encodeURIComponent(lines.join('\n'));
+  const cleanBase = (baseLink || 'https://wa.me/601131648812').replace(/\?.*$/, '');
+  return `${cleanBase}?text=${encoded}`;
+}
+
 function datesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
   return startA <= endB && endA >= startB;
 }
@@ -185,6 +274,7 @@ export function checkAvailabilityConflict(
 
   for (const booking of bookings) {
     if (
+      booking.status !== 'Confirmed' &&
       booking.status !== 'reserved' &&
       booking.status !== 'on_rental' &&
       booking.status !== 'internal_block'

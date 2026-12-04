@@ -1,20 +1,23 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { INITIAL_SITE_CONFIG } from '../data/seedCatalog';
+import { INITIAL_CATEGORIES, INITIAL_EQUIPMENT, INITIAL_SITE_CONFIG } from '../data/seedCatalog';
 import type {
   AvailabilityBlockRecord,
   CartItem,
   CategoryRecord,
   EquipmentRecord,
+  PendingPaymentCheckout,
   PublicBootstrapPayload,
   SiteConfigRecord,
   WebsiteThemeSettings,
 } from '../types/index';
+import { getAppBasePathname, isSubpathOrStaticHost } from '../utils/assetUrl';
 
 interface StoreContextValue {
   route: string;
   navigate: (to: string) => void;
   loading: boolean;
   error: string | null;
+  isStaticHosting: boolean;
   categories: CategoryRecord[];
   equipment: EquipmentRecord[];
   siteConfig: SiteConfigRecord;
@@ -27,21 +30,42 @@ interface StoreContextValue {
   updateCartItem: (equipmentId: string, patch: Partial<CartItem>) => void;
   removeFromCart: (equipmentId: string) => void;
   clearCart: () => void;
+  pendingPayment: PendingPaymentCheckout | null;
+  setPendingPayment: (checkout: PendingPaymentCheckout | null) => void;
   adminToken: string | null;
   setAdminToken: (token: string | null) => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-function normalizeRoute(pathname: string): string {
-  if (!pathname || pathname === '') return '/';
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+const PENDING_PAYMENT_KEY = 'rw_pending_payment_v1';
+
+function normalizeRoute(rawPath: string): string {
+  if (!rawPath || rawPath === '') return '/';
+  const withoutOrigin = rawPath.startsWith('#') ? rawPath.slice(1) : rawPath;
+  const pathPart = withoutOrigin.split('?')[0] || '/';
+  const ensured = pathPart.startsWith('/') ? pathPart : `/${pathPart}`;
+  return ensured.length > 1 && ensured.endsWith('/') ? ensured.slice(0, -1) : ensured;
+}
+
+function readCurrentRoute(): string {
+  if (typeof window === 'undefined') return '/';
+  if (window.location.hash && window.location.hash.startsWith('#/')) {
+    return normalizeRoute(window.location.hash);
+  }
+  const basePath = getAppBasePathname();
+  let pathname = window.location.pathname || '/';
+  if (basePath !== '/' && pathname.startsWith(basePath.slice(0, -1))) {
+    pathname = pathname.slice(basePath.slice(0, -1).length) || '/';
+  }
+  return normalizeRoute(pathname);
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [route, setRoute] = useState<string>(() => normalizeRoute(window.location.pathname));
+  const [route, setRoute] = useState<string>(() => readCurrentRoute());
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [isStaticHosting, setIsStaticHosting] = useState<boolean>(false);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [equipment, setEquipment] = useState<EquipmentRecord[]>([]);
   const [siteConfig, setSiteConfig] = useState<SiteConfigRecord>(INITIAL_SITE_CONFIG);
@@ -57,6 +81,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return [];
     }
   });
+  const [pendingPayment, setPendingPaymentState] = useState<PendingPaymentCheckout | null>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(PENDING_PAYMENT_KEY);
+      if (!saved) return null;
+      return JSON.parse(saved) as PendingPaymentCheckout;
+    } catch {
+      return null;
+    }
+  });
   // Security rule: keep admin Bearer token exclusively in JS/React memory (never localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
 
@@ -68,19 +101,49 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [cart]);
 
-  const navigate = useCallback((to: string) => {
-    const next = normalizeRoute(to);
-    if (next !== normalizeRoute(window.location.pathname)) {
-      window.history.pushState({}, '', next);
+  const setPendingPayment = useCallback((checkout: PendingPaymentCheckout | null) => {
+    setPendingPaymentState(checkout);
+    try {
+      if (checkout) {
+        window.sessionStorage.setItem(PENDING_PAYMENT_KEY, JSON.stringify(checkout));
+      } else {
+        window.sessionStorage.removeItem(PENDING_PAYMENT_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
     }
-    setRoute(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const navigate = useCallback(
+    (to: string) => {
+      const next = normalizeRoute(to);
+      const useHashRouting =
+        isStaticHosting ||
+        isSubpathOrStaticHost() ||
+        window.location.hash.startsWith('#/');
+
+      if (useHashRouting) {
+        const targetHash = `#${next}`;
+        if (window.location.hash !== targetHash) {
+          window.location.hash = targetHash;
+        }
+      } else if (next !== readCurrentRoute()) {
+        window.history.pushState({}, '', next);
+      }
+      setRoute(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [isStaticHosting]
+  );
+
   useEffect(() => {
-    const onPopState = () => setRoute(normalizeRoute(window.location.pathname));
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const syncRoute = () => setRoute(readCurrentRoute());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, []);
 
   const hasLoadedRef = useRef(false);
@@ -91,16 +154,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setLoading(true);
       }
       setError(null);
+      if (isSubpathOrStaticHost()) {
+        throw new Error('STATIC_HOST');
+      }
       const res = await fetch('/api/bootstrap');
-      if (!res.ok) throw new Error('Failed to load equipment catalogue from server.');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        throw new Error('STATIC_FALLBACK');
+      }
       const data = (await res.json()) as PublicBootstrapPayload;
       setCategories(data.categories);
       setEquipment(data.equipment);
       setSiteConfig(data.siteConfig);
       setAvailabilityBlocks(data.availabilityBlocks);
+      setIsStaticHosting(false);
       hasLoadedRef.current = true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to connect to backend server.');
+    } catch {
+      // Graceful fallback for static hosts (e.g. GitHub Pages) without a Node backend
+      setCategories(INITIAL_CATEGORIES);
+      setEquipment(INITIAL_EQUIPMENT.filter((e) => e.published && !e.archived));
+      setSiteConfig(INITIAL_SITE_CONFIG);
+      setAvailabilityBlocks([]);
+      setIsStaticHosting(true);
+      setError(null);
+      hasLoadedRef.current = true;
     } finally {
       setLoading(false);
     }
@@ -181,6 +258,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       navigate,
       loading,
       error,
+      isStaticHosting,
       categories,
       equipment,
       siteConfig,
@@ -193,6 +271,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateCartItem,
       removeFromCart,
       clearCart,
+      pendingPayment,
+      setPendingPayment,
       adminToken,
       setAdminToken,
     }),
@@ -201,6 +281,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       navigate,
       loading,
       error,
+      isStaticHosting,
       categories,
       equipment,
       siteConfig,
@@ -212,6 +293,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateCartItem,
       removeFromCart,
       clearCart,
+      pendingPayment,
+      setPendingPayment,
       adminToken,
     ]
   );

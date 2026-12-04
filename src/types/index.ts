@@ -26,6 +26,15 @@ export type EnquiryType =
   | 'Long-Term Rental'
   | 'General Enquiry';
 
+export type EnquiryBookingStatus =
+  | 'Enquiry Submitted'
+  | 'Awaiting Payment'
+  | 'Payment Submitted'
+  | 'Payment Verification'
+  | 'Confirmed'
+  | 'Rejected'
+  | 'Cancelled';
+
 export interface CategoryRecord {
   id: string;
   name: string;
@@ -107,12 +116,17 @@ export interface RentalEnquiryRecord {
   items: EnquiryLineItem[];
   additionalNotes: string;
   estimatedTotal: number | null;
+  depositAmount: number | null;
+  paymentDate: string;
+  paymentTransactionRef: string;
+  amountTransferred: number | null;
+  paymentSubmittedAt: string;
   privacyConsent: boolean;
   icFrontDocId: string | null;
   icBackDocId: string | null;
   icDocsPurged: boolean;
   retentionExpiresAt: string;
-  status: 'pending' | 'reviewed' | 'approved' | 'rejected' | 'converted';
+  status: EnquiryBookingStatus | 'pending' | 'reviewed' | 'approved' | 'rejected' | 'converted';
   createdAt: string;
 }
 
@@ -127,14 +141,39 @@ export interface BookingRecord {
   startDate: string;
   returnDate: string;
   items: EnquiryLineItem[];
-  status: 'reserved' | 'on_rental' | 'returned' | 'cancelled' | 'internal_block';
+  status: 'Confirmed' | 'reserved' | 'on_rental' | 'returned' | 'cancelled' | 'Cancelled' | 'Rejected' | 'internal_block';
   totalAmount: number | null;
   depositAmount: number | null;
-  paymentStatus: 'unverified' | 'deposit_paid' | 'paid' | 'refunded';
+  paymentStatus: 'unverified' | 'payment_submitted' | 'deposit_paid' | 'paid' | 'refunded';
   paymentReference: string;
+  paymentDate?: string;
+  amountTransferred?: number | null;
   notes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PendingPaymentCheckout {
+  enquiryId: string;
+  referenceNo: string;
+  customerName: string;
+  phone: string;
+  email: string;
+  enquiryType: EnquiryType;
+  startDate: string;
+  returnDate: string;
+  days: number;
+  items: EnquiryLineItem[];
+  rentalCharges: number | null;
+  depositAmount: number | null;
+  totalAmountPayable: number | null;
+  hasUnconfirmedRates: boolean;
+  status: EnquiryBookingStatus;
+  paymentSubmitted: boolean;
+  paymentDate: string;
+  transactionRef: string;
+  amountTransferred: number | null;
+  createdAt: string;
 }
 
 export interface AvailabilityBlockRecord {
@@ -185,6 +224,8 @@ export interface BankSettings {
   accountHolder: string;
   accountNumber: string;
   paymentInstructions: string;
+  depositType?: 'none' | 'fixed' | 'percentage';
+  depositValue?: number | null;
 }
 
 export interface CompanyProfile {

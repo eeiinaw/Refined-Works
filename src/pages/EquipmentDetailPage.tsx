@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Calendar, Camera, Check, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { AVAILABILITY_LABELS } from '../components/EquipmentCard';
 import { RentalRatePrice } from '../components/RentalRatePrice';
-import { WhatsAppButton } from '../components/WhatsAppButton';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 import { calculateLineTotal, calculateRentalDays, checkAvailabilityConflict, formatRmAmount } from '../utils/rentalMath';
 
 export function EquipmentDetailPage({ slug }: { slug: string }) {
@@ -96,7 +96,7 @@ export function EquipmentDetailPage({ slug }: { slug: string }) {
           >
             {!imgFailed && activePhoto ? (
               <img
-                src={activePhoto}
+                src={resolveAssetUrl(activePhoto)}
                 alt={item.name}
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
@@ -125,7 +125,7 @@ export function EquipmentDetailPage({ slug }: { slug: string }) {
                   }}
                 >
                   <img
-                    src={url}
+                    src={resolveAssetUrl(url)}
                     alt={`${item.name} view ${index + 1}`}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-contain"
@@ -330,20 +330,10 @@ export function EquipmentDetailPage({ slug }: { slug: string }) {
                   Open Shopping Cart & Proceed
                 </button>
               )}
-
-              <WhatsAppButton
-                label="WhatsApp Enquiry for This Item"
-                defaultType="Standard Rental"
-                items={[{ name: item.name, quantity }]}
-                startDate={startDate}
-                returnDate={returnDate}
-                estimatedTotal={lineEstimate}
-                className="w-full"
-              />
             </div>
 
             <p className="text-xs leading-relaxed" style={{ color: 'var(--rw-text-muted)' }}>
-              Adding items or submitting an enquiry does not automatically confirm a booking. Availability is verified manually by REFINED WORKS FILM SYSTEMS.
+              Add equipment to your cart, complete the Rental Enquiry form, and proceed to Payment Confirmation before continuing to WhatsApp. Availability is verified manually by REFINED WORKS FILM SYSTEMS.
             </p>
           </div>
         </div>

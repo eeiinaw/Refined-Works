@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>REFINED WORKS FILM SYSTEMS — Equipment. Elevated.</title>
+    <script>
+      // Redirect direct subpath hits on GitHub Pages back to the app base with hash routing
+      (function () {
+        var loc = window.location;
+        var pathname = loc.pathname || '/';
+        var parts = pathname.split('/').filter(Boolean);
+        var knownRoutes = [
+          'equipment',
+          'categories',
+          'cart',
+          'enquiry',
+          'payment',
+          'about',
+          'company-profile',
+          'rental-guide',
+          'terms',
+          'faq',
+          'contact',
+          'privacy',
+          'admin'
+        ];
+        var routeIndex = -1;
+        for (var i = 0; i < parts.length; i++) {
+          if (knownRoutes.indexOf(parts[i]) !== -1) {
+            routeIndex = i;
+            break;
+          }
+        }
+        var baseParts = routeIndex >= 0 ? parts.slice(0, routeIndex) : parts.slice(0, 1);
+        var routeParts = routeIndex >= 0 ? parts.slice(routeIndex) : [];
+        var basePath = baseParts.length ? '/' + baseParts.join('/') + '/' : '/';
+        var targetRoute = routeParts.length ? '/' + routeParts.join('/') : '/';
+        var search = loc.search || '';
+        loc.replace(loc.origin + basePath + '#' + targetRoute + search);
+      })();
+    </script>
+  </head>
+  <body style="background:#09090B;color:#F4F1EA;font-family:sans-serif;padding:24px;">
+    Redirecting to REFINED WORKS FILM SYSTEMS...
+  </body>
+</html>

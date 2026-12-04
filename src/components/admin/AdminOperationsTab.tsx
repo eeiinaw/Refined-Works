@@ -178,6 +178,11 @@ export function AdminOperationsTab({
                     <strong>Requested Gear:</strong>{' '}
                     {enq.items.map((i) => `${i.name} x${i.quantity}`).join(', ')}
                   </p>
+                  {enq.depositAmount !== null && (
+                    <p>
+                      <strong>Configured Deposit:</strong> {formatRmAmount(enq.depositAmount)}
+                    </p>
+                  )}
                   {enq.additionalNotes && (
                     <p>
                       <strong>Notes:</strong> {enq.additionalNotes}
@@ -185,7 +190,50 @@ export function AdminOperationsTab({
                   )}
                 </div>
 
+                {(enq.paymentSubmittedAt || enq.paymentDate || enq.amountTransferred !== null) && (
+                  <div
+                    className="rounded-md border p-3.5 text-xs space-y-1"
+                    style={{
+                      borderColor: 'color-mix(in srgb, var(--rw-primary) 35%, transparent)',
+                      backgroundColor: 'rgba(217, 167, 74, 0.08)',
+                    }}
+                  >
+                    <p className="font-semibold" style={{ color: 'var(--rw-primary)' }}>
+                      Customer Payment Submission ({enq.status})
+                    </p>
+                    <p>
+                      <strong>Payment Date:</strong> {enq.paymentDate || '—'} ·{' '}
+                      <strong>Amount Transferred:</strong>{' '}
+                      {enq.amountTransferred !== null ? formatRmAmount(enq.amountTransferred) : '—'} ·{' '}
+                      <strong>Transaction Ref:</strong> {enq.paymentTransactionRef || 'Not provided'}
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--rw-border)' }}>
+                  <select
+                    aria-label={`Status for ${enq.referenceNo}`}
+                    value={enq.status}
+                    onChange={async (e) => {
+                      await fetch(`/api/admin/enquiries/${enq.id}/status`, {
+                        method: 'PUT',
+                        headers: authHeaders,
+                        body: JSON.stringify({ status: e.target.value }),
+                      });
+                      await onRefresh();
+                    }}
+                    className="h-9 rounded border bg-[#111115] px-2.5 text-xs text-zinc-100"
+                    style={{ borderColor: 'var(--rw-border)' }}
+                  >
+                    <option value="Enquiry Submitted">Enquiry Submitted</option>
+                    <option value="Awaiting Payment">Awaiting Payment</option>
+                    <option value="Payment Submitted">Payment Submitted</option>
+                    <option value="Payment Verification">Payment Verification</option>
+                    <option value="Confirmed">Confirmed</option>
+                    <option value="Rejected">Rejected</option>
+                    <option value="Cancelled">Cancelled</option>
+                  </select>
+
                   {!enq.icDocsPurged && (enq.icFrontDocId || enq.icBackDocId) ? (
                     <>
                       <button
@@ -225,7 +273,11 @@ export function AdminOperationsTab({
                       await fetch(`/api/admin/enquiries/${enq.id}/convert-booking`, {
                         method: 'POST',
                         headers: authHeaders,
-                        body: JSON.stringify({}),
+                        body: JSON.stringify({
+                          verifyPayment: true,
+                          paymentStatus: 'paid',
+                          bookingStatus: 'Confirmed',
+                        }),
                       });
                       await onRefresh();
                     }}
@@ -233,7 +285,7 @@ export function AdminOperationsTab({
                     style={{ backgroundColor: 'var(--rw-primary)', color: '#09090B' }}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>Approve & Confirm Booking</span>
+                    <span>Verify Payment & Confirm Booking</span>
                   </button>
 
                   <button
@@ -261,7 +313,7 @@ export function AdminOperationsTab({
                           };
                         }),
                         discount: 0,
-                        deposit: 0,
+                        deposit: enq.depositAmount ?? 0,
                         termsText: siteConfig.companyProfile.rentalTerms,
                         notes: enq.additionalNotes,
                       });
@@ -273,14 +325,14 @@ export function AdminOperationsTab({
                     <span>Create Quotation</span>
                   </button>
 
-                  {enq.status !== 'rejected' && (
+                  {enq.status !== 'Rejected' && enq.status !== 'rejected' && (
                     <button
                       type="button"
                       onClick={async () => {
                         await fetch(`/api/admin/enquiries/${enq.id}/status`, {
                           method: 'PUT',
                           headers: authHeaders,
-                          body: JSON.stringify({ status: 'rejected' }),
+                          body: JSON.stringify({ status: 'Rejected' }),
                         });
                         await onRefresh();
                       }}
@@ -341,11 +393,112 @@ export function AdminOperationsTab({
 
   // BOOKINGS & PAYMENT VERIFICATION VIEW
   if (mode === 'bookings' || mode === 'payments') {
+    const paymentQueue =
+      mode === 'payments'
+        ? enquiries.filter((e) =>
+            ['Enquiry Submitted', 'Awaiting Payment', 'Payment Submitted', 'Payment Verification'].includes(
+              e.status
+            )
+          )
+        : [];
+
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
+        {mode === 'payments' && paymentQueue.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--rw-primary)' }}>
+              Submitted Payments & Pending Payment Enquiries ({paymentQueue.length})
+            </h3>
+            {paymentQueue.map((enq) => (
+              <div
+                key={enq.id}
+                className="rounded-lg border p-5 space-y-3"
+                style={{ backgroundColor: 'var(--rw-surface)', borderColor: 'var(--rw-border)' }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <span className="font-mono-tabular text-xs font-semibold" style={{ color: 'var(--rw-primary)' }}>
+                      {enq.referenceNo} · {enq.status}
+                    </span>
+                    <h4 className="mt-0.5 text-base font-semibold">{enq.customerName}</h4>
+                    <p className="text-xs" style={{ color: 'var(--rw-text-muted)' }}>
+                      Tel: {enq.phone} · Period: {enq.startDate} to {enq.returnDate}
+                    </p>
+                  </div>
+                  <div className="text-right text-xs font-mono-tabular">
+                    <p>
+                      Payment Date: <strong>{enq.paymentDate || 'Not submitted'}</strong>
+                    </p>
+                    <p>
+                      Amount Transferred:{' '}
+                      <strong style={{ color: 'var(--rw-primary)' }}>
+                        {enq.amountTransferred !== null ? formatRmAmount(enq.amountTransferred) : '—'}
+                      </strong>
+                    </p>
+                    <p>Ref: {enq.paymentTransactionRef || '—'}</p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--rw-border)' }}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/admin/enquiries/${enq.id}/status`, {
+                        method: 'PUT',
+                        headers: authHeaders,
+                        body: JSON.stringify({ status: 'Payment Verification' }),
+                      });
+                      await onRefresh();
+                    }}
+                    className="h-9 rounded border px-3 text-xs font-medium"
+                    style={{ borderColor: 'var(--rw-border)' }}
+                  >
+                    Mark In Verification
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/admin/enquiries/${enq.id}/convert-booking`, {
+                        method: 'POST',
+                        headers: authHeaders,
+                        body: JSON.stringify({
+                          verifyPayment: true,
+                          paymentStatus: 'paid',
+                          bookingStatus: 'Confirmed',
+                        }),
+                      });
+                      await onRefresh();
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded px-3.5 text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--rw-primary)', color: '#09090B' }}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Verify Payment & Confirm Booking</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/admin/enquiries/${enq.id}/status`, {
+                        method: 'PUT',
+                        headers: authHeaders,
+                        body: JSON.stringify({ status: 'Rejected' }),
+                      });
+                      await onRefresh();
+                    }}
+                    className="h-9 rounded border px-3 text-xs text-red-400"
+                    style={{ borderColor: 'var(--rw-border)' }}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {bookings.length === 0 ? (
           <div className="rounded-lg border p-10 text-center text-sm" style={{ backgroundColor: 'var(--rw-surface)', borderColor: 'var(--rw-border)', color: 'var(--rw-text-muted)' }}>
-            No confirmed bookings yet. Approve an enquiry to create a booking (`RW-BK-2026-0001`).
+            No confirmed bookings yet. Verify payment on a submitted enquiry to confirm a booking (`RW-BK-2026-0001`).
           </div>
         ) : (
           bookings.map((bk) => (
@@ -366,6 +519,14 @@ export function AdminOperationsTab({
                   <p className="mt-1 text-xs" style={{ color: 'var(--rw-text-muted)' }}>
                     Gear: {bk.items.map((i) => `${i.name} x${i.quantity}`).join(', ')}
                   </p>
+                  {(bk.paymentDate || bk.amountTransferred !== null) && (
+                    <p className="mt-1 text-xs font-mono-tabular" style={{ color: 'var(--rw-primary)' }}>
+                      Transfer: {bk.paymentDate || '—'} ·{' '}
+                      {bk.amountTransferred !== null && bk.amountTransferred !== undefined
+                        ? formatRmAmount(bk.amountTransferred)
+                        : '—'}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2 text-xs">
@@ -384,10 +545,12 @@ export function AdminOperationsTab({
                       className="h-9 rounded border bg-[#111115] px-2 text-xs text-zinc-100"
                       style={{ borderColor: 'var(--rw-border)' }}
                     >
+                      <option value="Confirmed">Confirmed</option>
                       <option value="reserved">Reserved</option>
                       <option value="on_rental">On Rental</option>
                       <option value="returned">Returned</option>
-                      <option value="cancelled">Cancelled</option>
+                      <option value="Cancelled">Cancelled</option>
+                      <option value="Rejected">Rejected</option>
                       <option value="internal_block">Internal Use</option>
                     </select>
                   </div>
@@ -408,6 +571,7 @@ export function AdminOperationsTab({
                       style={{ borderColor: 'var(--rw-border)' }}
                     >
                       <option value="unverified">Unverified</option>
+                      <option value="payment_submitted">Payment Submitted (Unverified)</option>
                       <option value="deposit_paid">Deposit Verified</option>
                       <option value="paid">Full Payment Verified</option>
                       <option value="refunded">Deposit Refunded</option>
@@ -548,7 +712,7 @@ export function AdminOperationsTab({
   // REPORTS VIEW
   if (mode === 'reports') {
     const confirmedRevenue = bookings
-      .filter((b) => b.status !== 'cancelled')
+      .filter((b) => b.status !== 'cancelled' && b.status !== 'Cancelled' && b.status !== 'Rejected')
       .reduce((sum, b) => sum + (b.totalAmount || 0), 0);
     const verifiedInvoicesTotal = documents
       .filter((d) => d.docType === 'invoice' && d.paymentStatus === 'paid')

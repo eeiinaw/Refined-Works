@@ -3,6 +3,7 @@ import { ChevronDown, Lock, MapPin, MessageCircle, ShieldCheck } from 'lucide-re
 import { PaymentInfoCard } from '../components/PaymentInfoCard';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { useStore } from '../context/StoreContext';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 export function AboutPage() {
   const { siteConfig, activeTheme, navigate } = useStore();
@@ -12,7 +13,7 @@ export function AboutPage() {
     <div className="mx-auto max-w-[1100px] px-5 py-12 lg:px-8 space-y-10">
       <div className="border-b pb-8 space-y-4" style={{ borderColor: 'var(--rw-border)' }}>
         <img
-          src={activeTheme.logoUrl}
+          src={resolveAssetUrl(activeTheme.logoUrl)}
           alt={profile.brandName}
           referrerPolicy="no-referrer"
           className="h-12 w-auto object-contain"
@@ -192,12 +193,12 @@ export function RentalGuidePage() {
             text: 'Complete the Rental Enquiry Form including IC/Passport details and private front/back images. Submitting an enquiry does not automatically confirm a booking.',
           },
           {
-            title: '03. Official Quotation & Availability Review',
-            text: 'Our administrator verifies stock availability against confirmed bookings and sends you a sequential REFINED WORKS quotation (RW-QT-2026-XXXX).',
+            title: '03. Payment Page & Manual Bank Transfer',
+            text: 'Proceed to the Payment Information page to review your rental charges, optional deposit, and official bank details, then complete your transfer and confirm payment submission.',
           },
           {
-            title: '04. Manual Bank Transfer & Collection',
-            text: 'Settle the confirmed deposit or rental fee via manual bank transfer and share your transfer receipt via WhatsApp. Once verified, your booking is locked on our calendar.',
+            title: '04. Continue to WhatsApp & Admin Verification',
+            text: 'After confirming payment submission, click Continue to WhatsApp to notify our administrator for manual payment verification and final booking confirmation.',
           },
         ].map((step) => (
           <div
@@ -221,12 +222,18 @@ export function RentalGuidePage() {
         <button
           type="button"
           onClick={() => navigate('/enquiry')}
-          className="h-11 rounded-md px-6 text-sm font-semibold"
-          style={{ backgroundColor: 'var(--rw-primary)', color: '#09090B' }}
+          className="rw-gold-btn h-11 rounded-md px-6 text-sm font-semibold"
         >
           Proceed to Rental Enquiry
         </button>
-        <WhatsAppButton label="Ask a Rental Question" defaultType="General Enquiry" />
+        <button
+          type="button"
+          onClick={() => navigate('/equipment')}
+          className="h-11 rounded-md border px-6 text-sm font-semibold"
+          style={{ borderColor: 'var(--rw-border)' }}
+        >
+          Browse Equipment
+        </button>
       </div>
     </div>
   );

@@ -32,7 +32,7 @@ import {
   saveSiteConfig,
 } from './server/db.ts';
 import { THEME_PRESETS } from './src/data/seedCatalog.ts';
-import { calculateEstimate, calculateRentalDays } from './src/utils/rentalMath.ts';
+import { calculateConfiguredDeposit, calculateEstimate, calculateRentalDays } from './src/utils/rentalMath.ts';
 import type { EquipmentRecord, SiteConfigRecord } from './src/types/index.ts';
 
 const PORT = 3000;
@@ -68,7 +68,13 @@ app.get('/api/bootstrap', (_req, res) => {
   // Also include confirmed booking equipment date blocks (without customer PII)
   const bookings = listBookings();
   const bookingBlocks = bookings
-    .filter((b) => b.status === 'reserved' || b.status === 'on_rental' || b.status === 'internal_block')
+    .filter(
+      (b) =>
+        b.status === 'Confirmed' ||
+        b.status === 'reserved' ||
+        b.status === 'on_rental' ||
+        b.status === 'internal_block'
+    )
     .flatMap((b) =>
       b.items.map((item) => ({
         id: `bk-${b.id}-${item.equipmentId}`,
@@ -160,6 +166,13 @@ app.post('/api/enquiries', (req, res) => {
 
     const days = calculateRentalDays(startDate, returnDate);
     const estimate = calculateEstimate(normalizedItems, days);
+    const isLongTerm = enquiryType === 'Long-Term Rental' || days >= 7;
+    const rentalCharges = isLongTerm ? null : estimate.estimatedTotal;
+    const depositAmount = calculateConfiguredDeposit(rentalCharges, siteConfig.bankSettings);
+    const totalAmountPayable =
+      rentalCharges !== null
+        ? Number((rentalCharges + (depositAmount ?? 0)).toFixed(2))
+        : depositAmount;
 
     const insertDoc = db.prepare(
       'INSERT INTO private_documents (id, enquiry_id, side, mime_type, file_name, created_at) VALUES (?, ?, ?, ?, ?, ?)'
@@ -171,9 +184,9 @@ app.post('/api/enquiries', (req, res) => {
       INSERT INTO enquiries (
         id, reference_no, customer_name, ic_passport_number, phone, email, company_name,
         rental_purpose, enquiry_type, start_date, return_date, items_json, additional_notes,
-        estimated_total, privacy_consent, ic_front_doc_id, ic_back_doc_id, ic_docs_purged,
+        estimated_total, deposit_amount, privacy_consent, ic_front_doc_id, ic_back_doc_id, ic_docs_purged,
         retention_expires_at, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       enquiryId,
       referenceNo,
@@ -188,26 +201,105 @@ app.post('/api/enquiries', (req, res) => {
       returnDate,
       JSON.stringify(normalizedItems),
       additionalNotes,
-      estimate.estimatedTotal,
+      rentalCharges,
+      depositAmount,
       1,
       frontDocId,
       backDocId,
       0,
       expiresAt,
-      'pending',
+      'Awaiting Payment',
       now.toISOString()
     );
 
     res.status(201).json({
       id: enquiryId,
       referenceNo,
-      estimatedTotal: estimate.estimatedTotal,
-      hasUnconfirmedRates: estimate.hasUnconfirmedRates,
+      customerName,
+      phone,
+      email,
+      enquiryType,
+      startDate,
+      returnDate,
       days,
+      items: normalizedItems,
+      rentalCharges,
+      depositAmount,
+      totalAmountPayable,
+      hasUnconfirmedRates: estimate.hasUnconfirmedRates,
+      status: 'Awaiting Payment',
       createdAt: now.toISOString(),
     });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to submit rental enquiry.' });
+  }
+});
+
+// Customer payment confirmation submission (never auto-verifies payment or confirms booking)
+app.post('/api/enquiries/:id/confirm-payment', (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const referenceNo = String(body.referenceNo || '').trim();
+    const paymentMade = Boolean(body.paymentMade);
+    const paymentDate = String(body.paymentDate || '').trim();
+    const transactionRef = String(body.transactionRef || '').trim().slice(0, 120);
+    const amountTransferred = Number(body.amountTransferred);
+
+    if (!referenceNo) {
+      res.status(400).json({ error: 'Booking reference is required to confirm payment.' });
+      return;
+    }
+    if (!paymentMade) {
+      res.status(400).json({ error: 'Please confirm that payment has been made before continuing.' });
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) {
+      res.status(400).json({ error: 'Please provide a valid payment date.' });
+      return;
+    }
+    if (!Number.isFinite(amountTransferred) || amountTransferred <= 0) {
+      res.status(400).json({ error: 'Please enter a valid transferred amount in RM.' });
+      return;
+    }
+
+    const enq = db
+      .prepare('SELECT id, reference_no, status FROM enquiries WHERE id = ? AND reference_no = ?')
+      .get(req.params.id, referenceNo) as
+      | { id: string; reference_no: string; status: string }
+      | undefined;
+
+    if (!enq) {
+      res.status(404).json({ error: 'Matching rental enquiry was not found.' });
+      return;
+    }
+    if (enq.status === 'Rejected' || enq.status === 'Cancelled' || enq.status === 'rejected') {
+      res.status(400).json({ error: 'This enquiry has been closed and cannot accept payment confirmation.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const normalizedAmount = Number(amountTransferred.toFixed(2));
+    db.prepare(`
+      UPDATE enquiries SET
+        payment_date = ?,
+        payment_transaction_ref = ?,
+        amount_transferred = ?,
+        payment_submitted_at = ?,
+        status = CASE WHEN status = 'Confirmed' THEN status ELSE 'Payment Submitted' END
+      WHERE id = ?
+    `).run(paymentDate, transactionRef, normalizedAmount, nowIso, enq.id);
+
+    res.json({
+      ok: true,
+      status: enq.status === 'Confirmed' ? 'Confirmed' : 'Payment Submitted',
+      paymentStatus: 'Awaiting Admin Verification',
+      paymentDate,
+      transactionRef,
+      amountTransferred: normalizedAmount,
+      paymentSubmittedAt: nowIso,
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to record payment submission.' });
   }
 });
 
@@ -669,10 +761,25 @@ app.delete('/api/admin/images/:id', requireAdminAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Enquiry management & conversion to Confirmed Booking
+// Enquiry management & Admin-only payment verification / conversion to Confirmed Booking
+const ALLOWED_ENQUIRY_STATUSES = [
+  'Enquiry Submitted',
+  'Awaiting Payment',
+  'Payment Submitted',
+  'Payment Verification',
+  'Confirmed',
+  'Rejected',
+  'Cancelled',
+  'pending',
+  'reviewed',
+  'approved',
+  'rejected',
+  'converted',
+];
+
 app.put('/api/admin/enquiries/:id/status', requireAdminAuth, (req, res) => {
   const status = String(req.body?.status || '').trim();
-  if (!['pending', 'reviewed', 'approved', 'rejected', 'converted'].includes(status)) {
+  if (!ALLOWED_ENQUIRY_STATUSES.includes(status)) {
     res.status(400).json({ error: 'Invalid enquiry status.' });
     return;
   }
@@ -688,18 +795,66 @@ app.post('/api/admin/enquiries/:id/convert-booking', requireAdminAuth, (req, res
     res.status(404).json({ error: 'Enquiry not found.' });
     return;
   }
+  const existingBooking = db
+    .prepare('SELECT id, reference_no FROM bookings WHERE enquiry_id = ?')
+    .get(String(enq.id)) as { id: string; reference_no: string } | undefined;
+
+  const now = new Date().toISOString();
+  const verifyPayment = Boolean(req.body?.verifyPayment);
+  const bookingStatus = String(req.body?.bookingStatus || 'Confirmed');
+  const paymentStatus = String(
+    req.body?.paymentStatus || (verifyPayment ? 'paid' : 'unverified')
+  );
+  const depositAmount =
+    req.body?.depositAmount !== undefined
+      ? req.body.depositAmount === null
+        ? null
+        : Number(req.body.depositAmount)
+      : enq.deposit_amount === null || enq.deposit_amount === undefined
+        ? null
+        : Number(enq.deposit_amount);
+  const totalAmount =
+    req.body?.totalAmount !== undefined
+      ? req.body.totalAmount === null
+        ? null
+        : Number(req.body.totalAmount)
+      : enq.estimated_total === null || enq.estimated_total === undefined
+        ? null
+        : Number(enq.estimated_total);
+
+  if (existingBooking) {
+    db.prepare(`
+      UPDATE bookings SET
+        status = ?, total_amount = ?, deposit_amount = ?, payment_status = ?,
+        payment_reference = ?, payment_date = ?, amount_transferred = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      bookingStatus,
+      totalAmount,
+      depositAmount,
+      paymentStatus,
+      String(enq.payment_transaction_ref || ''),
+      String(enq.payment_date || ''),
+      enq.amount_transferred === null || enq.amount_transferred === undefined
+        ? null
+        : Number(enq.amount_transferred),
+      now,
+      existingBooking.id
+    );
+    db.prepare('UPDATE enquiries SET status = ? WHERE id = ?').run('Confirmed', String(enq.id));
+    res.json({ id: existingBooking.id, referenceNo: existingBooking.reference_no });
+    return;
+  }
+
   const bookingId = `bk-${crypto.randomUUID().slice(0, 8)}`;
   const referenceNo = getNextReference('RW-BK');
-  const now = new Date().toISOString();
-  const depositAmount = req.body?.depositAmount !== undefined ? Number(req.body.depositAmount) : null;
-  const totalAmount = req.body?.totalAmount !== undefined ? Number(req.body.totalAmount) : enq.estimated_total;
 
   db.prepare(`
     INSERT INTO bookings (
       id, reference_no, enquiry_id, customer_name, phone, email, company_name,
       start_date, return_date, items_json, status, total_amount, deposit_amount,
-      payment_status, payment_reference, notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      payment_status, payment_reference, payment_date, amount_transferred, notes, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     bookingId,
     referenceNo,
@@ -711,17 +866,21 @@ app.post('/api/admin/enquiries/:id/convert-booking', requireAdminAuth, (req, res
     String(enq.start_date),
     String(enq.return_date),
     String(enq.items_json),
-    'reserved',
-    totalAmount === null || totalAmount === undefined ? null : Number(totalAmount),
+    bookingStatus,
+    totalAmount,
     depositAmount,
-    'unverified',
-    '',
+    paymentStatus,
+    String(enq.payment_transaction_ref || ''),
+    String(enq.payment_date || ''),
+    enq.amount_transferred === null || enq.amount_transferred === undefined
+      ? null
+      : Number(enq.amount_transferred),
     String(enq.additional_notes || ''),
     now,
     now
   );
 
-  db.prepare('UPDATE enquiries SET status = ? WHERE id = ?').run('converted', String(enq.id));
+  db.prepare('UPDATE enquiries SET status = ? WHERE id = ?').run('Confirmed', String(enq.id));
   res.status(201).json({ id: bookingId, referenceNo });
 });
 
@@ -812,7 +971,7 @@ app.put('/api/admin/bookings/:id', requireAdminAuth, (req, res) => {
       customer_name = ?, phone = ?, email = ?, company_name = ?,
       start_date = ?, return_date = ?, items_json = ?, status = ?,
       total_amount = ?, deposit_amount = ?, payment_status = ?,
-      payment_reference = ?, notes = ?, updated_at = ?
+      payment_reference = ?, payment_date = ?, amount_transferred = ?, notes = ?, updated_at = ?
     WHERE id = ?
   `).run(
     String(body.customerName ?? existing.customer_name),
@@ -831,6 +990,12 @@ app.put('/api/admin/bookings/:id', requireAdminAuth, (req, res) => {
       : (existing.deposit_amount === null || existing.deposit_amount === undefined ? null : Number(existing.deposit_amount)),
     String(body.paymentStatus ?? existing.payment_status),
     String(body.paymentReference ?? existing.payment_reference),
+    String(body.paymentDate ?? existing.payment_date ?? ''),
+    body.amountTransferred !== undefined
+      ? (body.amountTransferred === null ? null : Number(body.amountTransferred))
+      : (existing.amount_transferred === null || existing.amount_transferred === undefined
+          ? null
+          : Number(existing.amount_transferred)),
     String(body.notes ?? existing.notes),
     new Date().toISOString(),
     req.params.id

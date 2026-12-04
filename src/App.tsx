@@ -18,6 +18,40 @@ import {
   RentalGuidePage,
   TermsPage,
 } from './pages/InfoPages';
+import { PaymentPage } from './pages/PaymentPage';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+}
+
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): ErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#09090B] px-6 text-center text-[#F4F1EA]">
+          <h1 className="font-display text-3xl font-semibold">REFINED WORKS FILM SYSTEMS</h1>
+          <p className="mt-3 max-w-md text-sm text-zinc-400">
+            Something went wrong while rendering this view. Please reload the page to restore the application.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-6 h-10 rounded-md bg-[#D9A74A] px-5 text-xs font-semibold text-[#09090B]"
+          >
+            Reload Page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function AppShell() {
   const { route, loading, error, refreshPublicData } = useStore();
@@ -32,6 +66,7 @@ function AppShell() {
     if (route === '/categories') return <CategoriesPage />;
     if (route === '/cart') return <CartPage />;
     if (route === '/enquiry') return <EnquiryPage />;
+    if (route === '/payment') return <PaymentPage />;
     if (route === '/about') return <AboutPage />;
     if (route === '/company-profile') return <CompanyProfilePage />;
     if (route === '/rental-guide') return <RentalGuidePage />;
@@ -77,8 +112,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <StoreProvider>
-      <AppShell />
-    </StoreProvider>
+    <AppErrorBoundary>
+      <StoreProvider>
+        <AppShell />
+      </StoreProvider>
+    </AppErrorBoundary>
   );
 }

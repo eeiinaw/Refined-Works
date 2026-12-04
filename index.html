@@ -21,9 +21,41 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html,
+      body {
+        background-color: #09090b;
+        color: #f4f1ea;
+        margin: 0;
+        min-height: 100%;
+      }
+    </style>
   </head>
   <body class="bg-[#09090B] text-[#F4F1EA] antialiased selection:bg-[#D9A74A]/30 selection:text-[#F4F1EA]">
     <div id="root"></div>
+    <noscript>
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#09090b;color:#f4f1ea;font-family:system-ui,sans-serif;text-align:center;">
+        <div style="max-width:480px;">
+          <h1 style="margin:0 0 12px;font-size:22px;color:#d9a74a;">REFINED WORKS FILM SYSTEMS</h1>
+          <p style="margin:0;font-size:14px;line-height:1.6;color:#a1a1aa;">JavaScript is required to run this website.</p>
+        </div>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      window.setTimeout(function () {
+        if (window.__RW_APP_MOUNTED__) return;
+        var root = document.getElementById('root');
+        if (!root || root.childElementCount > 0) return;
+        root.innerHTML =
+          '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#09090b;color:#f4f1ea;font-family:system-ui,-apple-system,sans-serif;">' +
+          '<div style="max-width:560px;border:1px solid rgba(217,167,74,0.35);background:#111115;border-radius:10px;padding:28px;">' +
+          '<p style="margin:0 0 8px;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#d9a74a;font-weight:600;">REFINED WORKS FILM SYSTEMS</p>' +
+          '<h1 style="margin:0 0 12px;font-size:22px;font-weight:600;">Static Build Required for GitHub Pages</h1>' +
+          '<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#a1a1aa;">GitHub Pages appears to be serving the unbuilt source repository instead of the compiled Vite bundle.</p>' +
+          '<p style="margin:0;font-size:14px;line-height:1.6;color:#e4e4e7;">In your GitHub repository, open <strong>Settings &rarr; Pages &rarr; Build and deployment &rarr; Source</strong> and select <strong>GitHub Actions</strong> (using the included workflow) or deploy the <code>dist/</code> folder.</p>' +
+          '</div></div>';
+      }, 3500);
+    </script>
   </body>
 </html>

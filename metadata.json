@@ -1,0 +1,6 @@
+{
+  "name": "REFINED WORKS FILM SYSTEMS",
+  "description": "Equipment. Elevated. Professional film and production equipment rental catalogue, availability management, and booking enquiry platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
